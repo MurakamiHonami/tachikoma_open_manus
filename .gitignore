@@ -200,3 +200,15 @@ cython_debug/
 
 # node
 node_modules
+
+### OpenManus & Daytona Specific ###
+# APIキーが含まれるため除外
+config.toml
+
+!config.example.toml
+
+.docker/
+.daytona/
+
+workspace/
+output/

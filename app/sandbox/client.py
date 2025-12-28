@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Dict, Optional, Protocol
 
-from app.config import SandboxSettings
+from app.config import SandboxSettings, config
 from app.sandbox.core.sandbox import DockerSandbox
 
 
@@ -9,41 +9,19 @@ class SandboxFileOperations(Protocol):
     """Protocol for sandbox file operations."""
 
     async def copy_from(self, container_path: str, local_path: str) -> None:
-        """Copies file from container to local.
-
-        Args:
-            container_path: File path in container.
-            local_path: Local destination path.
-        """
+        """Copies file from container to local."""
         ...
 
     async def copy_to(self, local_path: str, container_path: str) -> None:
-        """Copies file from local to container.
-
-        Args:
-            local_path: Local source file path.
-            container_path: Destination path in container.
-        """
+        """Copies file from local to container."""
         ...
 
     async def read_file(self, path: str) -> str:
-        """Reads file content from container.
-
-        Args:
-            path: File path in container.
-
-        Returns:
-            str: File content.
-        """
+        """Reads file content from container."""
         ...
 
     async def write_file(self, path: str, content: str) -> None:
-        """Writes content to file in container.
-
-        Args:
-            path: File path in container.
-            content: Content to write.
-        """
+        """Writes content to file in container."""
         ...
 
 
@@ -89,6 +67,8 @@ class LocalSandboxClient(BaseSandboxClient):
     def __init__(self):
         """Initializes local sandbox client."""
         self.sandbox: Optional[DockerSandbox] = None
+        # config.toml から use_sandbox の設定を読み込む
+        self.use_sandbox = config.sandbox.use_sandbox
 
     async def create(
         self,
@@ -104,8 +84,17 @@ class LocalSandboxClient(BaseSandboxClient):
         Raises:
             RuntimeError: If sandbox creation fails.
         """
-        self.sandbox = DockerSandbox(config, volume_bindings)
-        await self.sandbox.create()
+        if not self.use_sandbox:
+            print("⚠️ Sandbox is disabled in configuration")
+            return
+
+        try:
+            self.sandbox = DockerSandbox(config, volume_bindings)
+            await self.sandbox.create()
+        except Exception as e:
+            print(f"⚠️ Failed to create sandbox: {e}")
+            print("⚠️ Continuing without sandbox...")
+            self.sandbox = None
 
     async def run_command(self, command: str, timeout: Optional[int] = None) -> str:
         """Runs command in sandbox.
@@ -121,72 +110,46 @@ class LocalSandboxClient(BaseSandboxClient):
             RuntimeError: If sandbox not initialized.
         """
         if not self.sandbox:
-            raise RuntimeError("Sandbox not initialized")
+            return f"[Sandbox disabled] Command would execute: {command}"
         return await self.sandbox.run_command(command, timeout)
 
     async def copy_from(self, container_path: str, local_path: str) -> None:
-        """Copies file from container to local.
-
-        Args:
-            container_path: File path in container.
-            local_path: Local destination path.
-
-        Raises:
-            RuntimeError: If sandbox not initialized.
-        """
+        """Copies file from container to local."""
         if not self.sandbox:
-            raise RuntimeError("Sandbox not initialized")
+            print("⚠️ Sandbox not available for file operations")
+            return
         await self.sandbox.copy_from(container_path, local_path)
 
     async def copy_to(self, local_path: str, container_path: str) -> None:
-        """Copies file from local to container.
-
-        Args:
-            local_path: Local source file path.
-            container_path: Destination path in container.
-
-        Raises:
-            RuntimeError: If sandbox not initialized.
-        """
+        """Copies file from local to container."""
         if not self.sandbox:
-            raise RuntimeError("Sandbox not initialized")
+            print("⚠️ Sandbox not available for file operations")
+            return
         await self.sandbox.copy_to(local_path, container_path)
 
     async def read_file(self, path: str) -> str:
-        """Reads file from container.
-
-        Args:
-            path: File path in container.
-
-        Returns:
-            File content.
-
-        Raises:
-            RuntimeError: If sandbox not initialized.
-        """
+        """Reads file from container."""
         if not self.sandbox:
-            raise RuntimeError("Sandbox not initialized")
+            print("⚠️ Sandbox not available for file operations")
+            return ""
         return await self.sandbox.read_file(path)
 
     async def write_file(self, path: str, content: str) -> None:
-        """Writes file to container.
-
-        Args:
-            path: File path in container.
-            content: File content.
-
-        Raises:
-            RuntimeError: If sandbox not initialized.
-        """
+        """Writes file to container."""
         if not self.sandbox:
-            raise RuntimeError("Sandbox not initialized")
+            print("⚠️ Sandbox not available for file operations")
+            return
         await self.sandbox.write_file(path, content)
 
     async def cleanup(self) -> None:
         """Cleans up resources."""
         if self.sandbox:
-            await self.sandbox.cleanup()
-            self.sandbox = None
+            try:
+                await self.sandbox.cleanup()
+            except Exception as e:
+                print(f"⚠️ Cleanup error: {e}")
+            finally:
+                self.sandbox = None
 
 
 def create_sandbox_client() -> LocalSandboxClient:
